@@ -77,14 +77,27 @@ placeholder.position.y = 1;
 player.add(placeholder);
 
 const loader = new USDZLoader();
+
+const loader = new USDZLoader();
+
 loader.load(
   "./gul-jatte.usdz",
   (model) => {
     player.remove(placeholder);
+
     model.scale.setScalar(1);
-    model.position.y = 0;
+    model.position.set(0, 0, 0);
+
     player.add(model);
+
+    console.log("3D character loaded!");
   },
+  undefined,
+  (error) => {
+    console.error("3D model loading failed:", error);
+  }
+);
+
   undefined,
   (error) => {
     console.error("Could not load 3D character:", error);
