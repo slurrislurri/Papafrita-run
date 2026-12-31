@@ -1,367 +1,282 @@
 
-const game = document.getElementById("game");
-const startButton = document.getElementById("startButton");
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+import { USDZLoader } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/USDZLoader.js";
 
-const canvas = document.createElement("canvas");
-const ctx = canvas.getContext("2d");
+const container = document.getElementById("game");
 
-game.innerHTML = "";
-game.appendChild(canvas);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+scene.fog = new THREE.Fog(0x87ceeb, 25, 100);
 
-canvas.style.width = "100%";
-canvas.style.height = "100%";
-canvas.style.display = "block";
-canvas.style.touchAction = "none";
+const camera = new THREE.PerspectiveCamera(
+  65,
+  window.innerWidth / window.innerHeight,
+  0.1,
+  200
+);
+camera.position.set(0, 5, 9);
+camera.lookAt(0, 1, -5);
 
-let running = false;
-let score = 0;
-let speed = 7;
-let lane = 0;
-let jump = 0;
-let sliding = false;
-let obstacles = [];
-let coins = [];
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+container.appendChild(renderer.domElement);
 
-let lastTiltMove = 0;
-let lastFrame = 0;
-let spawnTimer = 0;
-let tiltEnabled = false;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x555577, 2));
 
-function resize() {
-    canvas.width = game.clientWidth;
-    canvas.height = game.clientHeight;
+const sunlight = new THREE.DirectionalLight(0xffffff, 2);
+sunlight.position.set(5, 10, 5);
+scene.add(sunlight);
+
+// Road
+const road = new THREE.Mesh(
+  new THREE.PlaneGeometry(12, 150),
+  new THREE.MeshStandardMaterial({ color: 0x333333 })
+);
+road.rotation.x = -Math.PI / 2;
+road.position.z = -55;
+scene.add(road);
+
+// Road lines
+for (let z = 5; z > -120; z -= 8) {
+  for (const x of [-2, 2]) {
+    const line = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.03, 3),
+      new THREE.MeshStandardMaterial({ color: 0xffffff })
+    );
+    line.position.set(x, 0.03, z);
+    scene.add(line);
+  }
 }
 
-window.addEventListener("resize", resize);
-resize();
+// City buildings
+for (let i = 0; i < 45; i++) {
+  for (const side of [-1, 1]) {
+    const height = 4 + Math.random() * 12;
+    const building = new THREE.Mesh(
+      new THREE.BoxGeometry(3, height, 4),
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color().setHSL(Math.random(), 0.4, 0.35)
+      })
+    );
+    building.position.set(side * (9 + Math.random() * 4), height / 2, -i * 5);
+    scene.add(building);
+  }
+}
 
-function laneX(lane, depth = 1) {
-    return canvas.width / 2 +
-        lane * canvas.width * 0.19 * depth;
+// Player
+const player = new THREE.Group();
+player.position.set(0, 0, 2);
+scene.add(player);
+
+const placeholder = new THREE.Mesh(
+  new THREE.BoxGeometry(1, 2, 1),
+  new THREE.MeshStandardMaterial({ color: 0xff3333 })
+);
+placeholder.position.y = 1;
+player.add(placeholder);
+
+const loader = new USDZLoader();
+loader.load(
+  "./gul-jatte.usdz",
+  (model) => {
+    player.remove(placeholder);
+    model.scale.setScalar(1);
+    model.position.y = 0;
+    player.add(model);
+  },
+  undefined,
+  (error) => {
+    console.error("Could not load 3D character:", error);
+  }
+);
+
+let lane = 0;
+const lanes = [-3, 0, 3];
+let jumping = false;
+let jumpVelocity = 0;
+let running = false;
+let score = 0;
+let coins = 0;
+let speed = 0.25;
+let objects = [];
+let spawnTimer = 0;
+
+const scoreText = document.getElementById("score");
+const coinsText = document.getElementById("coins");
+const menu = document.getElementById("menu");
+const gameOver = document.getElementById("gameOver");
+const hud = document.getElementById("hud");
+const controls = document.getElementById("controls");
+const sound = document.getElementById("gameSound");
+
+function makeObject(type) {
+  const mesh = new THREE.Mesh(
+    type === "coin"
+      ? new THREE.TorusGeometry(0.45, 0.15, 8, 16)
+      : new THREE.BoxGeometry(1.5, 1.5, 1.5),
+    new THREE.MeshStandardMaterial({
+      color: type === "coin" ? 0xffd700 : 0xff3333
+    })
+  );
+
+  mesh.position.set(
+    lanes[Math.floor(Math.random() * 3)],
+    type === "coin" ? 1.2 : 0.75,
+    -65
+  );
+
+  scene.add(mesh);
+  objects.push({ mesh, type });
+}
+
+function startGame() {
+  score = 0;
+  coins = 0;
+  speed = 0.25;
+  lane = 0;
+  jumping = false;
+  jumpVelocity = 0;
+  spawnTimer = 0;
+
+  objects.forEach(o => scene.remove(o.mesh));
+  objects = [];
+
+  player.position.set(0, 0, 2);
+
+  menu.style.display = "none";
+  gameOver.style.display = "none";
+  hud.style.display = "block";
+  controls.style.display = "flex";
+
+  running = true;
+
+  sound.currentTime = 0;
+  sound.play().catch(() => {});
+
+  updateHUD();
+}
+
+function endGame() {
+  running = false;
+  sound.pause();
+  controls.style.display = "none";
+  gameOver.style.display = "flex";
+  document.getElementById("finalScore").textContent =
+    "Score: " + score;
+}
+
+function updateHUD() {
+  scoreText.textContent = score;
+  coinsText.textContent = coins;
 }
 
 function moveLeft() {
-    if (running) lane = Math.max(-1, lane - 1);
+  if (running) lane = Math.max(-1, lane - 1);
 }
 
 function moveRight() {
-    if (running) lane = Math.min(1, lane + 1);
+  if (running) lane = Math.min(1, lane + 1);
 }
 
-function doJump() {
-    if (running && jump === 0 && !sliding) {
-        jump = 100;
-    }
+function jump() {
+  if (running && !jumping) {
+    jumping = true;
+    jumpVelocity = 0.22;
+  }
 }
 
-function doSlide() {
-    if (running && jump === 0 && !sliding) {
-        sliding = true;
-        setTimeout(() => sliding = false, 650);
-    }
-}
-
-// TILT CONTROL
-
-async function enableTilt() {
-    if (tiltEnabled) return true;
-
-    try {
-        if (
-            typeof DeviceOrientationEvent !== "undefined" &&
-            typeof DeviceOrientationEvent.requestPermission === "function"
-        ) {
-            const permission =
-                await DeviceOrientationEvent.requestPermission();
-
-            if (permission !== "granted") return false;
-        }
-
-        if (typeof DeviceOrientationEvent === "undefined") {
-            return false;
-        }
-
-        window.addEventListener("deviceorientation", handleTilt);
-        tiltEnabled = true;
-        return true;
-    } catch (error) {
-        console.log("Tilt kunde inte aktiveras:", error);
-        return false;
-    }
-}
-
-function handleTilt(event) {
-    if (!running || event.gamma === null) return;
-
-    const now = Date.now();
-
-    if (now - lastTiltMove < 450) return;
-
-    if (event.gamma < -20) {
-        moveLeft();
-        lastTiltMove = now;
-    }
-
-    if (event.gamma > 20) {
-        moveRight();
-        lastTiltMove = now;
-    }
-}
-
-// KEYBOARD
+document.getElementById("startButton").addEventListener("click", startGame);
+document.getElementById("restartButton").addEventListener("click", startGame);
+document.getElementById("leftButton").addEventListener("click", moveLeft);
+document.getElementById("rightButton").addEventListener("click", moveRight);
+document.getElementById("jumpButton").addEventListener("click", jump);
 
 window.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowLeft" || e.key === "a") moveLeft();
-    if (e.key === "ArrowRight" || e.key === "d") moveRight();
-    if (e.key === "ArrowUp" || e.key === "w" || e.key === " ") doJump();
-    if (e.key === "ArrowDown" || e.key === "s") doSlide();
+  if (e.key === "ArrowLeft" || e.key === "a") moveLeft();
+  if (e.key === "ArrowRight" || e.key === "d") moveRight();
+  if (e.key === " " || e.key === "ArrowUp") jump();
 });
 
-// TOUCH SWIPES
+// Phone tilt
+window.addEventListener("deviceorientation", (e) => {
+  if (!running || e.gamma === null) return;
+  if (e.gamma < -15) lane = -1;
+  else if (e.gamma > 15) lane = 1;
+  else lane = 0;
+});
 
-let touchStartX = 0;
-let touchStartY = 0;
+let lastTime = 0;
 
-canvas.addEventListener("touchstart", (e) => {
-    touchStartX = e.changedTouches[0].clientX;
-    touchStartY = e.changedTouches[0].clientY;
-}, { passive: true });
+function animate(time) {
+  requestAnimationFrame(animate);
 
-canvas.addEventListener("touchend", (e) => {
-    const dx = e.changedTouches[0].clientX - touchStartX;
-    const dy = e.changedTouches[0].clientY - touchStartY;
+  const delta = Math.min((time - lastTime) / 16.67, 2);
+  lastTime = time;
 
-    if (Math.abs(dx) > Math.abs(dy)) {
-        if (dx > 30) moveRight();
-        if (dx < -30) moveLeft();
-    } else {
-        if (dy < -30) doJump();
-        if (dy > 30) doSlide();
-    }
-}, { passive: true });
+  if (running) {
+    score += Math.floor(delta);
+    speed = Math.min(0.55, 0.25 + score / 5000);
 
-// START GAME
+    player.position.x += (lanes[lane + 1] - player.position.x) * 0.2;
 
-async function startGame() {
-    if (running) return;
+    if (jumping) {
+      player.position.y += jumpVelocity * delta;
+      jumpVelocity -= 0.012 * delta;
 
-    await enableTilt();
-
-    running = true;
-    score = 0;
-    speed = 7;
-    lane = 0;
-    jump = 0;
-    sliding = false;
-    obstacles = [];
-    coins = [];
-    spawnTimer = 0;
-    lastFrame = 0;
-
-    startButton.style.display = "none";
-
-    requestAnimationFrame(loop);
-}
-
-startButton.addEventListener("click", startGame);
-
-// DRAW WORLD
-
-function drawWorld() {
-    const w = canvas.width;
-    const h = canvas.height;
-
-    ctx.fillStyle = "#69c8ff";
-    ctx.fillRect(0, 0, w, h);
-
-    ctx.fillStyle = "#267d37";
-    ctx.fillRect(0, h * 0.43, w, h);
-
-    ctx.fillStyle = "#555";
-
-    ctx.beginPath();
-    ctx.moveTo(w * 0.37, h * 0.43);
-    ctx.lineTo(w * 0.63, h * 0.43);
-    ctx.lineTo(w * 0.98, h);
-    ctx.lineTo(w * 0.02, h);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = "white";
-    ctx.lineWidth = 3;
-
-    for (let i = 1; i <= 2; i++) {
-        const x = w * (0.37 + i * 0.13);
-
-        ctx.beginPath();
-        ctx.moveTo(x, h * 0.43);
-        ctx.lineTo(w * (0.02 + i * 0.32), h);
-        ctx.stroke();
-    }
-}
-
-// PLAYER
-
-function drawPlayer() {
-    const h = canvas.height;
-    const x = laneX(lane, 1);
-    const y = h * 0.77 - jump;
-
-    ctx.fillStyle = "#ffcc00";
-
-    if (sliding) {
-        ctx.fillRect(x - 35, y + 15, 70, 35);
-    } else {
-        ctx.fillRect(x - 22, y - 70, 44, 75);
-
-        ctx.fillStyle = "#ffdf80";
-        ctx.beginPath();
-        ctx.arc(x, y - 88, 18, 0, Math.PI * 2);
-        ctx.fill();
+      if (player.position.y <= 0) {
+        player.position.y = 0;
+        jumping = false;
+      }
     }
 
-    ctx.fillStyle = "#222";
-    ctx.fillRect(x - 19, y + 5, 14, 30);
-    ctx.fillRect(x + 5, y + 5, 14, 30);
-}
-
-// SPAWN OBJECTS
-
-function spawnObjects(delta) {
     spawnTimer += delta;
-
-    if (spawnTimer > 750) {
-        spawnTimer = 0;
-
-        const randomLane = Math.floor(Math.random() * 3) - 1;
-
-        obstacles.push({
-            lane: randomLane,
-            z: 0,
-            type: Math.random() < 0.5 ? "block" : "bar"
-        });
+    if (spawnTimer > 55) {
+      spawnTimer = 0;
+      makeObject(Math.random() < 0.35 ? "coin" : "obstacle");
     }
 
-    if (Math.random() < 0.025) {
-        coins.push({
-            lane: Math.floor(Math.random() * 3) - 1,
-            z: 0
-        });
-    }
-}
+    for (let i = objects.length - 1; i >= 0; i--) {
+      const o = objects[i];
+      o.mesh.position.z += speed * delta;
 
-// DRAW OBJECTS
+      if (o.type === "coin") {
+        o.mesh.rotation.y += 0.08 * delta;
+      }
 
-function drawObjects(delta) {
-    const h = canvas.height;
+      const close =
+        Math.abs(o.mesh.position.z - player.position.z) < 1.3 &&
+        Math.abs(o.mesh.position.x - player.position.x) < 1.3;
 
-    obstacles.forEach(o => {
-        o.z += speed * delta / 3500;
-
-        const x = laneX(o.lane, o.z);
-        const y = h * (0.43 + o.z * 0.57);
-        const size = 10 + o.z * 55;
-
-        ctx.fillStyle =
-            o.type === "block" ? "#d92727" : "#ff8800";
-
-        ctx.fillRect(x - size / 2, y - size, size, size);
-    });
-
-    coins.forEach(c => {
-        c.z += speed * delta / 3500;
-
-        const x = laneX(c.lane, c.z);
-        const y = h * (0.43 + c.z * 0.57);
-        const size = 5 + c.z * 20;
-
-        ctx.fillStyle = "gold";
-        ctx.beginPath();
-        ctx.arc(x, y - size, size, 0, Math.PI * 2);
-        ctx.fill();
-    });
-
-    obstacles = obstacles.filter(o => o.z < 1.1);
-    coins = coins.filter(c => c.z < 1.1);
-}
-
-// COLLISIONS
-
-function checkCollisions() {
-    for (const o of obstacles) {
-        if (
-            o.z > 0.88 &&
-            o.z < 1.02 &&
-            o.lane === lane
-        ) {
-            if (o.type === "block" && jump > 35) continue;
-            if (o.type === "bar" && sliding) continue;
-
-            endGame();
-            return;
+      if (close) {
+        if (o.type === "coin") {
+          coins++;
+          scene.remove(o.mesh);
+          objects.splice(i, 1);
+          updateHUD();
+          continue;
+        } else if (player.position.y < 1) {
+          endGame();
         }
+      }
+
+      if (o.mesh.position.z > 8) {
+        scene.remove(o.mesh);
+        objects.splice(i, 1);
+      }
     }
 
-    coins = coins.filter(c => {
-        if (
-            c.z > 0.88 &&
-            c.z < 1.02 &&
-            c.lane === lane
-        ) {
-            score += 10;
-            return false;
-        }
+    updateHUD();
+  }
 
-        return true;
-    });
+  renderer.render(scene, camera);
 }
 
-// SCORE
+requestAnimationFrame(animate);
 
-function drawScore() {
-    ctx.fillStyle = "white";
-    ctx.font = "bold 22px Arial";
-    ctx.fillText("POÄNG: " + score, 20, 35);
-}
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
 
-// GAME OVER
-
-function endGame() {
-    running = false;
-
-    startButton.textContent = "SPELA IGEN";
-    startButton.style.display = "inline-block";
-}
-
-// GAME LOOP
-
-function loop(timestamp) {
-    if (!running) return;
-
-    const delta = lastFrame
-        ? Math.min(timestamp - lastFrame, 50)
-        : 16;
-
-    lastFrame = timestamp;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    drawWorld();
-
-    if (jump > 0) {
-        jump = Math.max(0, jump - delta * 0.3);
-    }
-
-    spawnObjects(delta);
-    drawObjects(delta);
-    drawPlayer();
-    drawScore();
-    checkCollisions();
-
-    score++;
-    speed = Math.min(15, 7 + score / 1000);
-
-    if (running) {
-        requestAnimationFrame(loop);
-    }
-}
