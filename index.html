@@ -1,26 +1,37 @@
 
 <!DOCTYPE html>
-<html lang="sv">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pappa Frita Run</title>
 <style>
 body { margin:0; overflow:hidden; font-family:Arial; }
-#hud { position:absolute; top:15px; left:15px; color:white; font-size:22px; }
+#hud {
+position:absolute; top:15px; left:15px;
+color:white; font-size:22px; font-weight:bold;
+text-shadow:2px 2px 4px black;
+}
 #start {
 position:absolute; inset:0; display:flex;
 align-items:center; justify-content:center;
 flex-direction:column; color:white; background:#0009;
 }
-button { padding:15px 30px; font-size:20px; }
+button {
+padding:15px 30px; font-size:20px;
+border:0; border-radius:10px; cursor:pointer;
+background:#ffcc00;
+}
 </style>
 </head>
 <body>
-<div id="hud">Poäng: 0<br>Mynt: 0</div>
+
+<div id="hud">SCORE: 0<br>COINS: 0</div>
+
 <div id="start">
 <h1>PAPPA FRITA RUN</h1>
-<button onclick="startGame()">STARTA</button>
+<p>Run as far as you can!</p>
+<button onclick="startGame()">START GAME</button>
 </div>
 
 <script type="module">
@@ -42,6 +53,7 @@ document.body.appendChild(renderer.domElement);
 
 scene.add(new THREE.HemisphereLight(0xffffff,0x555577,2));
 
+// Road
 const road = new THREE.Mesh(
 new THREE.BoxGeometry(8,0.2,200),
 new THREE.MeshStandardMaterial({color:0x333333})
@@ -49,22 +61,22 @@ new THREE.MeshStandardMaterial({color:0x333333})
 road.position.set(0,-0.15,-45);
 scene.add(road);
 
-// Stadens byggnader
+// City buildings
 for(let z=5;z>-100;z-=8){
-for(let side of [-1,1]){
-const h=5+Math.random()*12;
-const b=new THREE.Mesh(
-new THREE.BoxGeometry(5,h,5),
-new THREE.MeshStandardMaterial({
-color:Math.random()*0xffffff
-})
-);
-b.position.set(side*7,h/2,z);
-scene.add(b);
-}
+  for(let side of [-1,1]){
+    const h=5+Math.random()*12;
+    const b=new THREE.Mesh(
+      new THREE.BoxGeometry(5,h,5),
+      new THREE.MeshStandardMaterial({
+        color:Math.random()*0xffffff
+      })
+    );
+    b.position.set(side*7,h/2,z);
+    scene.add(b);
+  }
 }
 
-// Spelaren
+// Player
 const player=new THREE.Mesh(
 new THREE.BoxGeometry(0.8,1.8,0.6),
 new THREE.MeshStandardMaterial({color:0xff3333})
@@ -72,7 +84,7 @@ new THREE.MeshStandardMaterial({color:0xff3333})
 player.position.set(0,0.9,0);
 scene.add(player);
 
-// Ditt ljud
+// Sound
 const townSound = new Audio("./spel-ljud.mp3");
 townSound.volume=1;
 
@@ -81,33 +93,40 @@ let score=0;
 let running=false;
 
 function startGame(){
-running=true;
-score=0;
-townSound.currentTime=0;
-townSound.play().catch(()=>{});
-document.getElementById("start").style.display="none";
+  running=true;
+  score=0;
+  townSound.currentTime=0;
+  townSound.play().catch(()=>{});
+  document.getElementById("start").style.display="none";
 }
 
 window.addEventListener("keydown",e=>{
-if(e.key==="ArrowLeft") lane=Math.max(0,lane-1);
-if(e.key==="ArrowRight") lane=Math.min(2,lane+1);
+  if(e.key==="ArrowLeft" || e.key==="a")
+    lane=Math.max(0,lane-1);
+  if(e.key==="ArrowRight" || e.key==="d")
+    lane=Math.min(2,lane+1);
 });
 
 function animate(){
-requestAnimationFrame(animate);
-if(running){
-score+=0.1;
-player.position.x += ([-2,0,2][lane]-player.position.x)*0.15;
-document.getElementById("hud").innerHTML=
-"Poäng: "+Math.floor(score)+"<br>Mynt: 0";
-}
-renderer.render(scene,camera);
+  requestAnimationFrame(animate);
+
+  if(running){
+    score+=0.1;
+    player.position.x += ([-2,0,2][lane]-player.position.x)*0.15;
+    document.getElementById("hud").innerHTML=
+    "SCORE: "+Math.floor(score)+"<br>COINS: 0";
+  }
+
+  renderer.render(scene,camera);
 }
 animate();
 
 window.addEventListener("resize",()=>{
-camera.aspect=innerWidth/innerHeight;
-camera.updateProjectionMatrix();
-renderer.setSize(innerWidth,innerHeight);
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
 });
-</
+</script>
+</body>
+</html>
+
